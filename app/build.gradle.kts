@@ -59,6 +59,18 @@ android {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
     }
+
+    // Name release (and debug) APKs with the app name + version, e.g.
+    // GymLog2-2.0.2.apk instead of app-release.apk.
+    val apkVersion = defaultConfig.versionName ?: "0.0.0"
+    applicationVariants.configureEach {
+        outputs.forEach { raw ->
+            val output = raw as com.android.build.gradle.api.ApkVariantOutput
+            output.outputFileName =
+                if (name == "release") "GymLog2-$apkVersion.apk"
+                else "GymLog2-$apkVersion-$name.apk"
+        }
+    }
 }
 
 dependencies {
