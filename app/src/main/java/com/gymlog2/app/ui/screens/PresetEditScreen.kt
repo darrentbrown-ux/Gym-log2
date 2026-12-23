@@ -63,6 +63,7 @@ import com.gymlog2.app.data.PresetExercise
 import com.gymlog2.app.ui.GymLogViewModel
 import com.gymlog2.app.ui.parsePresetSetsJson
 import com.gymlog2.app.ui.components.DropdownField
+import com.gymlog2.app.ui.components.ExerciseIconBadge
 import com.gymlog2.app.ui.components.ScreenTopBar
 import kotlinx.coroutines.launch
 
@@ -416,6 +417,8 @@ private fun PresetExerciseRow(
                 tint = if (isDragging) MaterialTheme.colorScheme.primary
                        else MaterialTheme.colorScheme.onSurfaceVariant
             )
+            Spacer(Modifier.width(8.dp))
+            ExerciseIconBadge(name = item.exerciseName, category = item.exerciseCategory)
             Spacer(Modifier.width(8.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(item.exerciseName, style = MaterialTheme.typography.titleMedium)

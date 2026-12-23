@@ -83,6 +83,7 @@ import com.gymlog2.app.data.SessionExerciseDetail
 import com.gymlog2.app.data.SessionSet
 import com.gymlog2.app.ui.GymLogViewModel
 import com.gymlog2.app.ui.components.DropdownField
+import com.gymlog2.app.ui.components.ExerciseIconBadge
 import com.gymlog2.app.ui.components.ScreenTopBar
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -555,20 +556,6 @@ private fun FlowRowChips(
     }
 }
 
-/** Category / exercise icon shown on the collapsed card header. */
-private fun exerciseIcon(name: String, category: ExerciseCategory): androidx.compose.ui.graphics.vector.ImageVector {
-    if (category == ExerciseCategory.CARDIO) {
-        return when {
-            name.contains("bike", ignoreCase = true) -> Icons.AutoMirrored.Filled.DirectionsBike
-            else -> Icons.AutoMirrored.Filled.DirectionsRun
-        }
-    }
-    return when (category) {
-        ExerciseCategory.CALISTHENICS -> Icons.Filled.SelfImprovement
-        else -> Icons.Filled.FitnessCenter
-    }
-}
-
 /**
  * One card per exercise. Cardio hides Sets count default and uses Duration+Distance,
  * strength uses Weight+Reps, calisthenics uses Reps only.
@@ -664,24 +651,11 @@ private fun ExerciseLogCard(
                     .fillMaxWidth()
                     .clickable { onExpandedChange(!expanded) }
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .background(
-                            if (isHighlighted) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.primaryContainer,
-                            RoundedCornerShape(10.dp)
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        exerciseIcon(detail.exerciseName, detail.exerciseCategory),
-                        contentDescription = null,
-                        tint = if (isHighlighted) MaterialTheme.colorScheme.onPrimary
-                            else MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
+                ExerciseIconBadge(
+                    name = detail.exerciseName,
+                    category = detail.exerciseCategory,
+                    highlighted = isHighlighted
+                )
                 Column(
                     modifier = Modifier
                         .weight(1f)

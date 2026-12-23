@@ -38,6 +38,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import com.gymlog2.app.ui.GymLogViewModel
 import com.gymlog2.app.ui.Screen
+import com.gymlog2.app.ui.components.ExerciseIconBadge
 import com.gymlog2.app.ui.components.ScreenTopBar
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
@@ -94,6 +95,8 @@ fun PresetDetailScreen(navController: NavHostController, padding: PaddingValues,
                             modifier = Modifier.padding(12.dp).fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            ExerciseIconBadge(name = item.exerciseName, category = item.exerciseCategory)
+                            Spacer(Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(item.exerciseName, style = MaterialTheme.typography.titleMedium)
                                 val txt = buildString {

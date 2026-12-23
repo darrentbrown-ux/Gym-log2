@@ -13,8 +13,8 @@ android {
         applicationId = "com.gymlog2.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 202
-        versionName = "2.0.2"
+        versionCode = 203
+        versionName = "2.0.3"
     }
 
     // Headless builds: sign release with the auto-generated debug keystore
