@@ -61,6 +61,7 @@ import com.gymlog2.app.data.ExerciseCategory
 import com.gymlog2.app.data.MachineSettingDef
 import com.gymlog2.app.data.PresetExercise
 import com.gymlog2.app.ui.GymLogViewModel
+import com.gymlog2.app.ui.parsePresetSetsJson
 import com.gymlog2.app.ui.components.DropdownField
 import com.gymlog2.app.ui.components.ScreenTopBar
 import kotlinx.coroutines.launch
@@ -240,7 +241,7 @@ fun PresetEditScreen(navController: NavHostController, padding: PaddingValues, p
                                 defaultWeight = item.defaultWeight,
                                 defaultReps = item.defaultReps,
                                 defaultSets = item.defaultSets,
-                                settingsDefaults = parseDefaultsFromNotes(item.presetNotes)
+                                settingsDefaults = presetSettingsDefaults(item.presetNotes)
                             )
                         }
                     )
@@ -483,9 +484,19 @@ private fun AddExerciseToPresetDialog(
                 ?: emptyList()
             val defaults = prefill?.settingsDefaults ?: emptyMap()
             initialNames.forEach { add(it to (defaults[it].orEmpty())) }
+            // Treadmill edit: always show Speed / Duration / Incline, even when
+            // a saved preset only stored some of them (e.g. no Incline).
+            if (prefill != null && isTreadmillName(prefill.name)) {
+                TREADMILL_FIELDS.forEach { field ->
+                    if (none { it.first == field }) add(field to (defaults[field].orEmpty()))
+                }
+            }
         }
     }
     var customNameField by remember { mutableStateOf("") }
+
+    val isTreadmill = isTreadmillName(pickedName)
+    val treadmillDefaultsValid = !isTreadmill || isValidTreadmillDefaults(settingsVals.toMap())
 
     // When the user picks a category, seed settings rows from the catalog defaults
     // (unless we're in EDIT mode with pre-fill — those already have their values).
@@ -576,9 +587,10 @@ private fun AddExerciseToPresetDialog(
                                 val cleaned = picked.removeSuffix(" ★")
                                 pickedName = cleaned.trim()
                             }
-                            // Re-seed settings rows for the new category.
+                            // Re-seed settings rows for the picked exercise
+                            // (treadmill gets Speed/Duration/Incline only, no Distance).
                             if (prefill == null && pickedCategory != null) {
-                                val names = ExerciseCatalog.suggestedSettings(pickedCategory!!)
+                                val names = settingsFieldsFor(pickedName, pickedCategory!!)
                                 settingsVals.clear()
                                 names.forEach { settingsVals.add(it to "") }
                             }
@@ -646,6 +658,38 @@ private fun AddExerciseToPresetDialog(
 
                     // Settings rows: for WEIGHT_MACHINE → Seat height / Arm position;
                     // for CARDIO → Speed / Incline / Duration; etc.
+                    // Treadmill is special: Speed + Duration (required) and
+                    // Incline (optional), no Distance.
+                    if (isTreadmill) {
+                        Text("Treadmill defaults", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "Speed and duration are required; incline is optional (leave blank for flat). " +
+                                "These pre-fill the workout screen when this routine starts.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        TreadmillField(
+                            label = "Speed (required)",
+                            value = settingsVals.firstOrNull { it.first == "Speed" }?.second.orEmpty(),
+                            keyboardType = KeyboardType.Number,
+                            supportingText = "Required — e.g. 2.8",
+                            onValueChange = { v -> setTreadmillField(settingsVals, "Speed", v) }
+                        )
+                        TreadmillField(
+                            label = "Duration (min) (required)",
+                            value = settingsVals.firstOrNull { it.first == "Duration" }?.second.orEmpty(),
+                            keyboardType = KeyboardType.Number,
+                            supportingText = "Required — whole minutes, e.g. 20",
+                            onValueChange = { v -> setTreadmillField(settingsVals, "Duration", v) }
+                        )
+                        TreadmillField(
+                            label = "Incline (optional)",
+                            value = settingsVals.firstOrNull { it.first == "Incline" }?.second.orEmpty(),
+                            keyboardType = KeyboardType.Number,
+                            supportingText = "Optional — leave blank for flat",
+                            onValueChange = { v -> setTreadmillField(settingsVals, "Incline", v) }
+                        )
+                    } else {
                     val settings = settingsVals.toList()
                     if (settings.isNotEmpty()) {
                         Text(
@@ -674,12 +718,13 @@ private fun AddExerciseToPresetDialog(
                             }
                         }
                     }
+                    } // else (non-treadmill settings rows)
                 }
             }
         },
         confirmButton = {
             Button(
-                enabled = pickedName.isNotBlank() && pickedCategory != null,
+                enabled = pickedName.isNotBlank() && pickedCategory != null && treadmillDefaultsValid,
                 onClick = {
                     val defaults = settingsVals
                         .filter { it.second.isNotBlank() }
@@ -704,8 +749,57 @@ private fun AddExerciseToPresetDialog(
     )
 }
 
+/** Treadmill routine defaults: Speed + Duration required, Incline optional. */
+private val TREADMILL_FIELDS = listOf("Speed", "Duration", "Incline")
+
+private fun isTreadmillName(name: String): Boolean =
+    name.equals("Treadmill", ignoreCase = true)
+
+/** Settings fields to show for an exercise in the routine-edit dialog. */
+private fun settingsFieldsFor(name: String, category: ExerciseCategory): List<String> =
+    if (isTreadmillName(name)) TREADMILL_FIELDS
+    else ExerciseCatalog.suggestedSettings(category)
+
+private fun isValidTreadmillDefaults(defaults: Map<String, String>): Boolean {
+    val speed = defaults["Speed"].orEmpty()
+    val duration = defaults["Duration"].orEmpty()
+    val incline = defaults["Incline"].orEmpty()
+    return speed.isNotBlank() && speed.toDoubleOrNull() != null &&
+        duration.isNotBlank() && duration.toIntOrNull() != null &&
+        (incline.isBlank() || incline.toDoubleOrNull() != null)
+}
+
+private fun setTreadmillField(
+    settings: MutableList<Pair<String, String>>,
+    field: String,
+    value: String
+) {
+    val idx = settings.indexOfFirst { it.first == field }
+    if (idx >= 0) settings[idx] = field to value else settings.add(field to value)
+}
+
+@Composable
+private fun TreadmillField(
+    label: String,
+    value: String,
+    keyboardType: KeyboardType,
+    supportingText: String,
+    onValueChange: (String) -> Unit
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(label) },
+        supportingText = { Text(supportingText) },
+        singleLine = true,
+        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = keyboardType),
+        modifier = Modifier.fillMaxWidth()
+    )
+}
+
 /** Names of setting fields this exercise ought to have, per the catalog. */
 private fun suggestedSettingNames(name: String, category: ExerciseCategory): List<String> {
+    if (isTreadmillName(name)) return listOf("Speed", "Incline", "Duration")
     val base = ExerciseCatalog.suggestedSettings(category)
     val extras = when (name.lowercase()) {
         "treadmill" -> listOf("Speed", "Incline", "Duration")
@@ -742,17 +836,38 @@ internal fun parseDefaultsFromNotes(notes: String?): Map<String, String> {
     return out
 }
 
+/** Decode preset defaults from either envelope: gym_log_defaults:{...} or the first gym_log_sets entry's settings. */
+private fun presetSettingsDefaults(notes: String?): Map<String, String> {
+    parseDefaultsFromNotes(notes).takeIf { it.isNotEmpty() }?.let { return it }
+    val firstSettingsJson = parsePresetSetsJson(notes)?.firstOrNull()?.third ?: return emptyMap()
+    return runCatching {
+        val obj = org.json.JSONObject(firstSettingsJson)
+        val out = mutableMapOf<String, String>()
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            out[k] = obj.optString(k, "")
+        }
+        out
+    }.getOrDefault(emptyMap())
+}
+
 private fun escapeJson(s: String): String =
     s.replace("\\", "\\\\").replace("\"", "\\\"")
 
 /** Returns a one-line summary of a PresetExercise for the routine list. */
 private fun describePresetEntry(item: com.gymlog2.app.data.PresetExerciseJoined): String {
-    val defaults = parseDefaultsFromNotes(item.presetNotes)
+    val defaults = presetSettingsDefaults(item.presetNotes)
     val main = when (item.exerciseCategory) {
         ExerciseCategory.CARDIO -> buildString {
             val speed = defaults["Speed"] ?: item.presetNotesSpeedFallback()
+            val duration = defaults["Duration"]
             val incline = defaults["Incline"] ?: item.presetNotesInclineFallback()
             if (speed.isNotBlank()) append("Speed ").append(speed)
+            if (!duration.isNullOrBlank()) {
+                if (isNotEmpty()) append(" · ")
+                append("Duration ").append(duration).append(" min")
+            }
             if (incline.isNotBlank()) {
                 if (isNotEmpty()) append(" · ")
                 append("Incline ").append(incline)
