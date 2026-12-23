@@ -31,10 +31,14 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.automirrored.filled.DirectionsBike
+import androidx.compose.material.icons.automirrored.filled.DirectionsRun
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.SelfImprovement
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -103,6 +107,9 @@ import java.util.Locale
  *   │  + Add exercise during workout             │
  *   └───────────────────────────────────────────┘
  *
+ * - Exercise cards are collapsed by default (icon + name + Done/progress status);
+ *   tapping a card expands it (accordion, one open at a time) and tapping again
+ *   collapses it. All-Done cards auto-collapse to a "Done" header.
  * - Cardio exercises get duration + distance only (no weight/reps/sets count).
  * - Each exercise card shows preferred-settings reminder (small grey text).
  * - Sets are presented one at a time: only the most-recent is fully editable,
@@ -153,11 +160,14 @@ fun SessionDetailScreen(
     var showAddExercise by remember { mutableStateOf(false) }
     var pickedExercise by remember { mutableStateOf<Exercise?>(null) }
     var selectedIndex by remember { mutableStateOf(-1) }
+    // Accordion: at most one exercise card expanded at a time, collapsed by default.
+    var expandedId by remember { mutableStateOf<Long?>(null) }
 
     val listState = rememberLazyListState()
 
     fun jumpTo(i: Int) {
         selectedIndex = i
+        orderedIds.getOrNull(i)?.let { expandedId = it }
         scope.launch {
             // QuickNav now lives OUTSIDE the LazyColumn (pinned at top), so item 0 in
             // the LazyColumn is the first exercise. Bring it to the top of the viewport.
@@ -272,7 +282,9 @@ fun SessionDetailScreen(
                         detail = detail,
                         isHighlighted = isSelected,
                         vm = vm,
-                        sessionId = sessionId
+                        sessionId = sessionId,
+                        expanded = detail.sessionExerciseId == expandedId,
+                        onExpandedChange = { expandedId = if (it) detail.sessionExerciseId else null }
                     )
                 }
             }
@@ -543,12 +555,32 @@ private fun FlowRowChips(
     }
 }
 
+/** Category / exercise icon shown on the collapsed card header. */
+private fun exerciseIcon(name: String, category: ExerciseCategory): androidx.compose.ui.graphics.vector.ImageVector {
+    if (category == ExerciseCategory.CARDIO) {
+        return when {
+            name.contains("bike", ignoreCase = true) -> Icons.AutoMirrored.Filled.DirectionsBike
+            else -> Icons.AutoMirrored.Filled.DirectionsRun
+        }
+    }
+    return when (category) {
+        ExerciseCategory.CALISTHENICS -> Icons.Filled.SelfImprovement
+        else -> Icons.Filled.FitnessCenter
+    }
+}
+
 /**
  * One card per exercise. Cardio hides Sets count default and uses Duration+Distance,
  * strength uses Weight+Reps, calisthenics uses Reps only.
  *
+ * Cards UI: collapsed by default — a header card with a category icon, name and
+ * status (Done / n-of-m sets / Tap to start). Tapping the header expands the card
+ * (accordion: only one open at a time) to reveal the set editors; tapping again
+ * collapses it. When every set is Done the card auto-collapses back to the
+ * "Done" header, which can be tapped to expand again.
+ *
  * Sets:
- *   - First card mount: exactly **one** set row, expanded, NOT marked Done.
+ *   - First card mount: exactly **one** set row seeded (not persisted until edited).
  *   - User taps "+ Add set" to create another set. The new set becomes "current"
  *     (expanded); older ones collapse to one-line summaries.
  *   - User taps a collapsed row → it becomes current (expanded). Tap the checkbox to
@@ -560,7 +592,9 @@ private fun ExerciseLogCard(
     detail: SessionExerciseDetail,
     isHighlighted: Boolean,
     vm: GymLogViewModel,
-    sessionId: Long
+    sessionId: Long,
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit
 ) {
     val scope = rememberCoroutineScope()
 
@@ -595,16 +629,13 @@ private fun ExerciseLogCard(
 
     var settingsExpanded by remember(detail.sessionExerciseId) { mutableStateOf(false) }
 
-    // When all sets are Done AND we've finished initialising rows, AUTO-collapse the
-    // card to a single-line summary. The user can tap the header to expand it back
-    // out (e.g. to edit a set or to review the settings). Tapping the header toggles
-    // the override-expand state; unmarking a set (via checkbox) automatically
-    // re-expands because allDone flips back to false.
-    var userExpanded by remember(detail.sessionExerciseId) { mutableStateOf(false) }
     val allDone = hasInitialised && rows.isNotEmpty() && rows.all { it.completed }
-    // Effective expanded state: AUTO-collapsed when allDone is true, unless the
-    // user has explicitly tapped to expand.
-    val expanded = !allDone || userExpanded
+    // Auto-collapse when the last set is marked Done (e.g. completing a set
+    // while expanded). Manual expand/collapse is otherwise driven by the header.
+    LaunchedEffect(allDone) {
+        if (allDone && expanded) onExpandedChange(false)
+    }
+    val doneCount = rows.count { it.completed }
 
     fun saveRow(row: SetRowState) = scope.launch {
         val payload = SetRowState.toSet(row, detail.sessionExerciseId)
@@ -616,49 +647,88 @@ private fun ExerciseLogCard(
         }
     }
 
-    val borderColor = if (isHighlighted) MaterialTheme.colorScheme.primary
-    else MaterialTheme.colorScheme.outlineVariant
-
     Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(1.dp, borderColor, RoundedCornerShape(12.dp)),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = if (expanded) 4.dp else 2.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (isHighlighted) MaterialTheme.colorScheme.primaryContainer
+                else MaterialTheme.colorScheme.surface
+        )
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
-            // ----- Header (clickable to expand/collapse when auto-collapsed) -----
+            // ----- Header card: icon + name + status. Tapping toggles expand/collapse. -----
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable {
-                        if (allDone) userExpanded = !userExpanded
-                    }
+                    .clickable { onExpandedChange(!expanded) }
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .background(
+                            if (isHighlighted) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.primaryContainer,
+                            RoundedCornerShape(10.dp)
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        exerciseIcon(detail.exerciseName, detail.exerciseCategory),
+                        contentDescription = null,
+                        tint = if (isHighlighted) MaterialTheme.colorScheme.onPrimary
+                            else MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = 12.dp)
+                ) {
                     Text(detail.exerciseName, style = MaterialTheme.typography.titleMedium)
-                    if (settingDefs.any { it.value.isNotBlank() }) {
+                    if (expanded && settingDefs.any { it.value.isNotBlank() }) {
                         Text(
                             settingDefs.filter { it.value.isNotBlank() }
                                 .joinToString(" · ") { "${it.name} ${it.value}" },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    } else if (!expanded && hasInitialised && !allDone) {
+                        Text(
+                            if (doneCount > 0) "$doneCount of ${rows.size} sets done" else "Tap to start",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
                     }
                 }
                 if (allDone) {
-                    // Compact "Done" badge — tapping the header toggles the override-expand.
-                    Text(
-                        if (expanded) "Done" else "Done — tap to expand",
-                        style = MaterialTheme.typography.labelLarge,
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.padding(end = 4.dp)
-                    )
-                } else {
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onPrimary)
+                            Text("Done", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.padding(start = 4.dp))
+                        }
+                    }
+                }
+                Icon(
+                    if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                    contentDescription = if (expanded) "Collapse" else "Expand",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (expanded) {
                     IconButton(onClick = { settingsExpanded = !settingsExpanded }) {
                         Icon(
-                            if (settingsExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                            contentDescription = "Edit preferred settings"
+                            Icons.Filled.Edit,
+                            contentDescription = "Edit preferred settings",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -673,12 +743,11 @@ private fun ExerciseLogCard(
                         )
                     }
                 }) {
-                    Icon(Icons.Filled.Close, contentDescription = "Remove exercise")
+                    Icon(Icons.Filled.Close, contentDescription = "Remove exercise", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
 
-            // When auto-collapsed and not user-expanded, skip the settings editor and
-            // the set rows — the header alone is the visible summary.
+            // Collapsed: header alone is the visible card. Expanded: settings editor + sets.
             if (expanded) {
 
             // ----- Preferred settings editor -----
