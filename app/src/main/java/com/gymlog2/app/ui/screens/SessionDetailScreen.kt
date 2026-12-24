@@ -144,6 +144,8 @@ fun SessionDetailScreen(
             sessionDate = it.date
             sessionPresetId = it.presetId
         }
+        // Push the (possibly edited) workout to the watch on open.
+        vm.syncWorkoutToWatch(sessionId)
     }
 
     // Local in-memory ordering. Mirrors the Flow but lets us keep a stable

@@ -219,6 +219,16 @@ class GymLogViewModel(app: Application) : AndroidViewModel(app) {
         return sessionId
     }
 
+    /** Best-effort push of the current workout snapshot to a paired watch. */
+    suspend fun syncWorkoutToWatch(sessionId: Long) {
+        runCatching {
+            com.gymlog2.app.data.WearSync.sendWorkout(
+                getApplication(),
+                sessionId,
+                prefs.restSeconds.value
+            )
+        }
+    }
     suspend fun presetExercisesList(presetId: Long): List<com.gymlog2.app.data.PresetExerciseJoined> =
         repo.presetExercises(presetId).first()
 

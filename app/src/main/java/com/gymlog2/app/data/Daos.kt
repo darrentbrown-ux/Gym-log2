@@ -186,6 +186,9 @@ interface SessionDao {
     @Query("SELECT * FROM session_sets WHERE sessionExerciseId = :sessionExerciseId ORDER BY setNumber")
     fun observeSets(sessionExerciseId: Long): Flow<List<SessionSet>>
 
+    @Query("SELECT * FROM session_sets WHERE sessionExerciseId = :sessionExerciseId ORDER BY setNumber")
+    suspend fun listSets(sessionExerciseId: Long): List<SessionSet>
+
     @Query("""
         SELECT se.id AS sessionExerciseId, se.sessionId, se.exerciseId, se.position, se.notes,
                e.name AS exerciseName, e.category AS exerciseCategory

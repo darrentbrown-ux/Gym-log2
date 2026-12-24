@@ -103,6 +103,7 @@ fun NewSessionScreen(navController: NavHostController, padding: PaddingValues, p
                 onClick = {
                     scope.launch {
                         val id = vm.buildSessionFromPreset(name.ifBlank { "Workout" }, selectedPresetId)
+                        vm.syncWorkoutToWatch(id)
                         navController.navigate(Screen.SessionDetail.build(id)) {
                             popUpTo(Screen.Home.route)
                         }

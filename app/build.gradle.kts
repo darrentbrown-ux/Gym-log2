@@ -13,8 +13,8 @@ android {
         applicationId = "com.gymlog2.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 203
-        versionName = "2.0.3"
+        versionCode = 210
+        versionName = "2.1.0"
     }
 
     // Headless builds: sign release with the auto-generated debug keystore
@@ -94,4 +94,6 @@ dependencies {
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
+    implementation(libs.play.services.wearable)
+    implementation(libs.kotlinx.coroutines.play.services)
 }
