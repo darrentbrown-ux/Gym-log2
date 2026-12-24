@@ -65,11 +65,11 @@ private fun GymLogWearApp(context: Context) {
     MaterialTheme {
         AppScaffold {
             when (val s = screen) {
-                is Screen.Exercises -> ExerciseList(workout, done, onOpen = { screen = Screen.Sets(it) })
+                is Screen.Exercises -> ExerciseList(context, workout, done, onOpen = { screen = Screen.Sets(it) })
                 is Screen.Sets -> {
                     val exercise = workout?.exercises?.getOrNull(s.exerciseIndex)
                     if (exercise == null || workout == null) {
-                        EmptyState()
+                        EmptyState(context)
                     } else {
                         SetList(
                             workout = workout!!,
@@ -109,12 +109,13 @@ private fun GymLogWearApp(context: Context) {
 
 @Composable
 private fun ExerciseList(
+    context: Context,
     workout: WearWorkout?,
     done: Set<String>,
     onOpen: (Int) -> Unit
 ) {
     if (workout == null || workout.exercises.isEmpty()) {
-        EmptyState()
+        EmptyState(context)
         return
     }
     val state = rememberScalingLazyListState()
@@ -255,17 +256,40 @@ private fun WorkoutDone(onBack: () -> Unit) {
 }
 
 @Composable
-private fun EmptyState() {
+private fun EmptyState(context: Context) {
+    var requested by remember { mutableStateOf(false) }
     ScreenScaffold {
-        Box(
+        Column(
             modifier = Modifier.fillMaxSize().padding(12.dp),
-            contentAlignment = Alignment.Center
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
                 "No workout yet. Start a workout on your phone and it will appear here.",
                 textAlign = TextAlign.Center,
                 fontSize = 13.sp
             )
+            Button(
+                onClick = {
+                    requested = true
+                    requestWorkoutFromPhone(context)
+                },
+                modifier = Modifier.padding(top = 16.dp)
+            ) {
+                Text(if (requested) "Requested…" else "Request from phone")
+            }
+        }
+    }
+}
+
+private fun requestWorkoutFromPhone(context: Context) {
+    kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+        runCatching {
+            Wearable.getNodeClient(context).connectedNodes.await().forEach { node ->
+                Wearable.getMessageClient(context)
+                    .sendMessage(node.id, WearPaths.REQUEST_WORKOUT, ByteArray(0))
+                    .await()
+            }
         }
     }
 }

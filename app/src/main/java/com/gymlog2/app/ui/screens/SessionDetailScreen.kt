@@ -315,6 +315,7 @@ fun SessionDetailScreen(
             onConfirm = { picked ->
                 scope.launch {
                     vm.addSessionExercise(sessionId, picked.id)
+                    vm.syncWorkoutToWatch(sessionId)
                     pickedExercise = null
                     showAddExercise = false
                     // Scroll to the newly appended card so the user sees it

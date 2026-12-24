@@ -1,6 +1,7 @@
 package com.gymlog2.app.data
 
 import android.content.Context
+import android.util.Log
 import com.google.android.gms.wearable.Wearable
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.tasks.await
@@ -18,9 +19,22 @@ import org.json.JSONObject
 object WearSync {
     const val WORKOUT_PATH = "/gymlog2/workout"
     const val SET_DONE_PATH = "/gymlog2/set-done"
+    const val REQUEST_WORKOUT_PATH = "/gymlog2/request-workout"
+    private const val PREFS = "gymlog2_wear_sync"
+    private const val KEY_SESSION = "last_session_id"
+    private const val KEY_REST = "last_rest_seconds"
 
     suspend fun sendWorkout(context: Context, sessionId: Long, restSeconds: Int) {
-        val json = buildSnapshot(context, sessionId, restSeconds) ?: return
+        val json = buildSnapshot(context, sessionId, restSeconds) ?: run {
+            Log.w("GymLog2Wear", "No snapshot for session $sessionId")
+            return
+        }
+        // Remember it so the watch can pull it on demand.
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putLong(KEY_SESSION, sessionId)
+            .putInt(KEY_REST, restSeconds)
+            .apply()
+        // Channel 1: persistent Data Layer item (survives watch restarts).
         runCatching {
             val request = com.google.android.gms.wearable.PutDataMapRequest
                 .create(WORKOUT_PATH)
@@ -31,7 +45,28 @@ object WearSync {
                 .asPutDataRequest()
                 .setUrgent()
             Wearable.getDataClient(context).putDataItem(request).await()
+            Log.i("GymLog2Wear", "Workout $sessionId pushed via Data Layer")
+        }.onFailure { Log.w("GymLog2Wear", "Data Layer push failed", it) }
+        // Channel 2: message (wakes the watch immediately).
+        runCatching {
+            Wearable.getNodeClient(context).connectedNodes.await().forEach { node ->
+                Wearable.getMessageClient(context)
+                    .sendMessage(node.id, WORKOUT_PATH, json.toByteArray(Charsets.UTF_8))
+                    .await()
+            }
+            Log.i("GymLog2Wear", "Workout $sessionId pushed via message")
+        }.onFailure { Log.w("GymLog2Wear", "Message push failed", it) }
+    }
+
+    /** Re-send the most recently synced workout (watch "Request from phone"). */
+    suspend fun resendLastWorkout(context: Context) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val sessionId = prefs.getLong(KEY_SESSION, -1L)
+        if (sessionId < 0) {
+            Log.w("GymLog2Wear", "No workout to resend")
+            return
         }
+        sendWorkout(context, sessionId, prefs.getInt(KEY_REST, 60))
     }
 
     private suspend fun buildSnapshot(

@@ -19,6 +19,10 @@ class WearListenerService : WearableListenerService() {
 
     override fun onMessageReceived(event: MessageEvent) {
         super.onMessageReceived(event)
+        if (event.path == WearSync.REQUEST_WORKOUT_PATH) {
+            scope.launch { WearSync.resendLastWorkout(applicationContext) }
+            return
+        }
         if (event.path != WearSync.SET_DONE_PATH) return
         val parts = event.data.toString(Charsets.UTF_8).split(",")
         if (parts.size != 4) return

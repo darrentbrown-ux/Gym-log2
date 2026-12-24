@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.asStateFlow
 object WearPaths {
     const val WORKOUT = "/gymlog2/workout"
     const val SET_DONE = "/gymlog2/set-done"
+    const val REQUEST_WORKOUT = "/gymlog2/request-workout"
     const val CAPABILITY = "gymlog2"
 }
 
